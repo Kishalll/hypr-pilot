@@ -29,6 +29,12 @@ EMBED_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 LLM_MODEL = "qwen2.5-coder:3b"
 OLLAMA_URL = "http://localhost:11434/api/chat"
 
+# hypr agent prompt + tools alone is ~2.2k tokens, a turn with RAG and one file read ~4.8k.
+# 8192 fits that plus a full agent reply for ~300 MB more RAM than 2048.
+NUM_CTX = 8192
+NUM_PREDICT_ANSWER = 1024
+NUM_PREDICT_AGENT = 2048
+
 # ─── Router: Mode Detection ─────────────────────────────────────────────────────
 # Agent mode triggers: action verbs that imply the user wants something *done*
 AGENT_VERBS = [

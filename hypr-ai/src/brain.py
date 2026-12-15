@@ -18,7 +18,7 @@ import re
 import uuid
 import os
 from config import (
-    OLLAMA_URL, LLM_MODEL,
+    OLLAMA_URL, LLM_MODEL, NUM_CTX, NUM_PREDICT_ANSWER, NUM_PREDICT_AGENT,
     HYPRLAND_KEYWORDS, HYPRLAND_RULE_KEYWORDS, CODING_KEYWORDS,
     AGENT_VERBS, ANSWER_PATTERNS,
     HYPRLAND_ANSWER_PROMPT, HYPRLAND_AGENT_PROMPT,
@@ -718,7 +718,7 @@ class HyprBrain:
                 "model": LLM_MODEL,
                 "messages": messages,
                 "stream": True,
-                "options": {"temperature": 0.1, "num_ctx": 2048, "num_predict": 512}
+                "options": {"temperature": 0.1, "num_ctx": NUM_CTX, "num_predict": NUM_PREDICT_ANSWER}
             }
             spinner = ui.Spinner("Thinking")
             spinner.start()
@@ -754,7 +754,7 @@ class HyprBrain:
                 "model": LLM_MODEL,
                 "messages": messages,
                 "stream": False,
-                "options": {"temperature": 0.0, "num_ctx": 2048, "num_predict": 512}
+                "options": {"temperature": 0.0, "num_ctx": NUM_CTX, "num_predict": NUM_PREDICT_AGENT}
             }
             if active_tools:
                 payload["tools"] = active_tools
