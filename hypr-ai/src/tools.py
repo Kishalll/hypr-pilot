@@ -102,7 +102,7 @@ def read_file(file_path):
 def _fix_over_escaped_content(content, file_path):
     """The 3b model loves double-escaping quotes in JSON tool calls.
     \\\" becomes literal \" after parsing, which breaks code.
-    We detect and selectively fix this per-line."""
+    We only fix it when every quote in the content is escaped."""
     if '\\"' not in content:
         return content  # nothing to fix
 
@@ -114,20 +114,11 @@ def _fix_over_escaped_content(content, file_path):
     if ext not in fixable_exts:
         return content
 
-    # per-line heuristic: if removing \ before " gives balanced quotes, apply the fix
-    fixed_lines = []
-    for line in content.split('\n'):
-        if '\\"' in line:
-            candidate = line.replace('\\"', '"')
-            # balanced quotes = probably safe to fix
-            quote_count = candidate.count('"') - candidate.count('\\"')
-            if quote_count % 2 == 0:
-                fixed_lines.append(candidate)
-            else:
-                fixed_lines.append(line)  # leave it alone if it'd unbalance things
-        else:
-            fixed_lines.append(line)
-    return '\n'.join(fixed_lines)
+    # a plain " anywhere means the model wrote normal code that uses \" on purpose
+    # shortcut: code that only ever uses \" on purpose (bash `echo \"hi\"`) still gets unescaped
+    if re.search(r'(?<!\\)"', content):
+        return content
+    return content.replace('\\"', '"')
 
 
 def write_file(file_path, content):
