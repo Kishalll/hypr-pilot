@@ -427,19 +427,18 @@ def build_hypr_rule_line(rule_type, effect, effect_args, matches):
     return line, None
 
 
-def _extract_match_class(line):
-    """Extract the class regex from a windowrule line for conflict detection."""
-    m = re.match(r'^windowrule\s*=\s*.+?,\s*match:class\s+(.+)$', line, re.IGNORECASE)
-    if m:
-        return m.group(1).strip()
-    return None
+# float and tile can't both apply, so setting one replaces the other
+_EXCLUSIVE_EFFECTS = {"float": "tile", "tile": "float"}
 
-def _extract_effect(line):
-    """Extract the effect (e.g., 'float', 'tile') from a windowrule line."""
-    m = re.match(r'^windowrule\s*=\s*(\w+)(?:\s+\S+)?\s*,', line, re.IGNORECASE)
-    if m:
-        return m.group(1).strip().lower()
-    return None
+def _parse_rule(line):
+    """Split a rule line into (kind, effect names, match set). Handles either segment order."""
+    m = re.match(r'^(windowrule|layerrule)\s*=\s*(.+)$', line.strip(), re.IGNORECASE)
+    if not m:
+        return None
+    parts = [p.strip() for p in m.group(2).split('#', 1)[0].split(',') if p.strip()]
+    matches = frozenset(' '.join(p.split()) for p in parts if p.lower().startswith('match:'))
+    effects = [p.split()[0].lower() for p in parts if not p.lower().startswith('match:')]
+    return (m.group(1).lower(), effects, matches) if matches and effects else None
 
 def upsert_hypr_rule(file_path, rule_type, effect, effect_args, matches):
     """Build a validated Hyprland rule line and upsert (replace conflicting rules if needed)."""
@@ -459,36 +458,23 @@ def upsert_hypr_rule(file_path, rule_type, effect, effect_args, matches):
         if any(l.strip() == line.strip() for l in existing_lines):
             return f"Rule already exists in {file_path}: {line}"
 
-        # For windowrule, check for conflicting rules (same class, different effect)
-        new_class = _extract_match_class(line) if rule_type == "windowrule" else None
-        new_effect = _extract_effect(line) if rule_type == "windowrule" else None
+        # Replace only single-effect rules for the exact same targets that set this effect
+        # (or its opposite). Multi-effect lines stay; the appended rule wins since it comes later.
+        new_kind, new_effects, new_matches = _parse_rule(line)
+        clash = {new_effects[0], _EXCLUSIVE_EFFECTS.get(new_effects[0])}
 
         lines_to_write = []
         removed_conflicts = []
-
-        if new_class and rule_type == "windowrule":
-            for l in existing_lines:
-                l_stripped = l.strip()
-                if not l_stripped or l_stripped.startswith('#'):
-                    lines_to_write.append(l)
-                    continue
-                existing_class = _extract_match_class(l_stripped)
-                existing_effect = _extract_effect(l_stripped)
-
-                # If same class but different effect, remove the old rule (we're replacing it)
-                if existing_class and existing_class == new_class and existing_effect and existing_effect != new_effect:
-                    removed_conflicts.append(l_stripped)
-                    continue
-                lines_to_write.append(l)
-        else:
-            lines_to_write = existing_lines
+        for l in existing_lines:
+            old = _parse_rule(l)
+            if old and old[0] == new_kind and old[2] == new_matches and len(old[1]) == 1 and old[1][0] in clash:
+                removed_conflicts.append(l.strip())
+                continue
+            lines_to_write.append(l)
 
         with open(expanded_path, 'w', encoding='utf-8') as f:
             for l in lines_to_write:
                 f.write(l + '\n')
-            # Add newline if file had content and we're appending
-            if lines_to_write and lines_to_write[-1].strip():
-                pass  # already have newline from loop
             f.write(line + '\n')
 
         result_msg = f"Successfully upserted rule in {file_path}: {line}"
