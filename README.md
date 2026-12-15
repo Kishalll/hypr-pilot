@@ -64,7 +64,7 @@ Overrides are sticky — once you type `/agent`, every query after that runs in 
 - **RAM**: 4 GB free (the 3B model + embeddings need ~2-3 GB)
 - **Disk**: ~3 GB (model weights + Python deps + FAISS index)
 - **CPU**: Any modern x86_64 processor
-- **Python**: 3.10+
+- **Python**: 3.11+
 - **Git**: Required by the setup script to fetch datasets
 - **Ollama**: Installed and working
 

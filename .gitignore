@@ -11,3 +11,8 @@ hypr-ai/data/
 # Python
 hypr-ai/venv/
 __pycache__/
+
+
+.agents/
+.claude/
+skills-lock.json

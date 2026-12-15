@@ -113,7 +113,7 @@ class HyprIngestor:
 
     def process_files(self):
         print(f"Scanning {DATASETS_ROOT}...")
-        all_files = glob(f"{DATASETS_ROOT}/**/*", recursive=True)
+        all_files = glob(f"{DATASETS_ROOT}/**/*", recursive=True, include_hidden=True)
         
         for file_path in all_files:
             if os.path.isdir(file_path):
