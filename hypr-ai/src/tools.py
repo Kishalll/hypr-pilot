@@ -319,7 +319,7 @@ def get_active_config_paths():
             res += f"\n>>> RULES FILE (referenced but missing): {rules_file}\n"
             res += f">>> You MUST use `mkdir` to create the parent directories, then use `write_file` to create this rules file.\n"
         else:
-            res += f"\n>>> No dedicated rules file found. Append rules directly to {path}\n"
+            res += f"\n>>> RULES FILE (main config, no separate rules file): {path}\n"
 
         return res
     except Exception as e:
