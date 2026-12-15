@@ -21,7 +21,7 @@ INDEX_PATH = os.path.join(BASE_DIR, "data", "index", "hypr.index")
 METADATA_PATH = os.path.join(BASE_DIR, "data", "index", "metadata.json")
 
 
-DATASETS_ROOT = "/home/gigabyte/hypr-pilot/datasets"
+DATASETS_ROOT = os.path.join(os.path.dirname(BASE_DIR), "datasets")
 
 # ─── Model Configuration ────────────────────────────────────────────────────────
 

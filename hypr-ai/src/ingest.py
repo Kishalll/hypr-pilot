@@ -125,15 +125,9 @@ class HyprIngestor:
             ext = os.path.splitext(file_path)[1]
             if ext not in (".conf", ".md"):
                 continue
-            # figure out which dataset this file belongs to
-            parts = file_path.split("/")
-            try:
-                # structure: /path/to/datasets/dataset_name/...
-                idx = parts.index("datasets")
-                dataset_name = parts[idx+1]
-            except (ValueError, IndexError):
-                dataset_name = "unknown"
-                
+            # first folder under DATASETS_ROOT is the dataset name
+            dataset_name = os.path.relpath(file_path, DATASETS_ROOT).split(os.sep)[0]
+
             priority = self.priority_map.get(dataset_name.lower(), 3)
             
             try:
