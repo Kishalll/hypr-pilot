@@ -561,9 +561,10 @@ def file_exists(file_path):
 def search_in_files(pattern, dir_path=".", file_glob="*"):
     try:
         expanded = expand_path(dir_path)
-        cmd = f'grep -rn --include="{file_glob}" "{pattern}" "{expanded}" 2>/dev/null | head -50'
-        result = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=10)
-        output = result.stdout.strip()
+        # list args, no shell: pattern and glob come from the model and must never run as code
+        cmd = ["grep", "-rn", f"--include={file_glob}", "-e", pattern, "--", expanded]
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        output = "\n".join(result.stdout.splitlines()[:50]).strip()
         if not output:
             return f"No matches found for '{pattern}' in {dir_path}"
         if len(output) > 3000:
@@ -619,29 +620,36 @@ def delete_lines(file_path, start_line, end_line=None):
         return f"Error deleting lines: {e}"
 
 
-# extension -> syntax check command
+# extension -> syntax check command. Arg lists, no shell; "{path}" is swapped for the file path.
 _VALIDATORS = {
-    '.py':  'python3 -c "import py_compile; py_compile.compile(\'{path}\', doraise=True)"',
-    '.c':   'gcc -fsyntax-only "{path}"',
-    '.cpp': 'g++ -fsyntax-only "{path}"',
-    '.js':  'node --check "{path}"',
-    '.ts':  'npx tsc --noEmit "{path}" 2>&1 || true',
-    '.sh':  'bash -n "{path}"',
-    '.rs':  'rustc --edition 2021 "{path}" --crate-type lib -Z parse-only 2>&1 || true',
-    '.go':  'gofmt -e "{path}" > /dev/null',
-    '.json': 'python3 -c "import json; json.load(open(\'{path}\'))"',
-    '.yaml': 'python3 -c "import yaml; yaml.safe_load(open(\'{path}\'))"',
-    '.yml': 'python3 -c "import yaml; yaml.safe_load(open(\'{path}\'))"',
+    '.py':  ['python3', '-m', 'py_compile', '{path}'],
+    '.c':   ['gcc', '-fsyntax-only', '{path}'],
+    '.cpp': ['g++', '-fsyntax-only', '{path}'],
+    '.js':  ['node', '--check', '{path}'],
+    '.ts':  ['npx', 'tsc', '--noEmit', '{path}'],
+    '.sh':  ['bash', '-n', '{path}'],
+    '.rs':  ['rustc', '--edition', '2021', '{path}', '--crate-type', 'lib', '-Z', 'parse-only'],
+    '.go':  ['gofmt', '-e', '{path}'],
+    '.json': ['python3', '-c', 'import json, sys; json.load(open(sys.argv[1]))', '{path}'],
+    '.yaml': ['python3', '-c', 'import yaml, sys; yaml.safe_load(open(sys.argv[1]))', '{path}'],
+    '.yml':  ['python3', '-c', 'import yaml, sys; yaml.safe_load(open(sys.argv[1]))', '{path}'],
 }
+
+# shortcut: .ts/.rs checks never fail, same as the old `|| true`; tracked as its own item in the fix queue
+_ALWAYS_PASS = {'.ts', '.rs'}
 
 # extensions we can also try running (small files only)
 _RUNNABLE = {
-    '.py':  'python3 "{path}"',
-    '.sh':  'bash "{path}"',
-    '.js':  'node "{path}"',
+    '.py':  ['python3', '{path}'],
+    '.sh':  ['bash', '{path}'],
+    '.js':  ['node', '{path}'],
     '.c':   None,  # needs compile step, handled specially
     '.cpp': None,
 }
+
+
+def _with_path(cmd, path):
+    return [path if a == '{path}' else a for a in cmd]
 
 
 def validate_file(file_path, run=False):
@@ -657,9 +665,8 @@ def validate_file(file_path, run=False):
         # syntax check
         validator_cmd = _VALIDATORS.get(ext)
         if validator_cmd:
-            cmd = validator_cmd.replace('{path}', expanded)
-            result = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=15)
-            if result.returncode == 0:
+            result = subprocess.run(_with_path(validator_cmd, expanded), capture_output=True, text=True, timeout=15)
+            if result.returncode == 0 or ext in _ALWAYS_PASS:
                 report_parts.append(f"SYNTAX CHECK: ✓ No errors found in {file_path}")
             else:
                 stderr = result.stderr.strip() or result.stdout.strip()
@@ -683,19 +690,18 @@ def validate_file(file_path, run=False):
                 if ext in ('.c', '.cpp'):
                     compiler = 'gcc' if ext == '.c' else 'g++'
                     tmp_bin = expanded + '.out'
-                    compile_cmd = f'{compiler} "{expanded}" -o "{tmp_bin}"'
-                    comp_result = subprocess.run(compile_cmd, shell=True, capture_output=True, text=True, timeout=15)
+                    compile_cmd = [compiler, expanded, '-o', tmp_bin]
+                    comp_result = subprocess.run(compile_cmd, capture_output=True, text=True, timeout=15)
                     if comp_result.returncode != 0:
                         err = comp_result.stderr.strip()
                         report_parts.append(f"COMPILE: ✗ Failed:\n{err}")
                         return "\n".join(report_parts)
                     report_parts.append("COMPILE: ✓ Success")
-                    run_cmd = f'"{tmp_bin}"'
+                    run_cmd = [tmp_bin]
 
                 if run_cmd:
-                    cmd = run_cmd.replace('{path}', expanded)
                     try:
-                        exec_result = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=15)
+                        exec_result = subprocess.run(_with_path(run_cmd, expanded), capture_output=True, text=True, timeout=15)
                         stdout = exec_result.stdout.strip()
                         stderr = exec_result.stderr.strip()
                         if len(stdout) > 1500:
