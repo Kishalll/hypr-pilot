@@ -420,13 +420,21 @@ class HyprBrain:
     # --- slash command overrides ---
 
     def set_override(self, mode=None, domain=None):
-
-        self._override_mode = mode
-        self._override_domain = domain
+        # only touch what was given, so /hypr then /agent keeps both
+        if mode:
+            self._override_mode = mode
+        if domain:
+            self._override_domain = domain
 
     def clear_overrides(self):
         self._override_mode = None
         self._override_domain = None
+
+    def override_label(self):
+        names = {"agent": "Agent mode", "answering": "Answering mode",
+                 "hyprland": "Hyprland domain", "coding": "Coding domain", "general": "General domain"}
+        parts = [names[v] for v in (self._override_mode, self._override_domain) if v]
+        return " + ".join(parts) + " (forced)" if parts else "Auto-detection (default)"
 
     # the 3b model mixes up arg names when tools have similar signatures,
     # so we fix the most common mistakes before passing them through
