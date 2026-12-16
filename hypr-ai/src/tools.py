@@ -13,9 +13,11 @@
 # limitations under the License.
 
 import glob
+import json
 import os
-import subprocess
 import re
+import shutil
+import subprocess
 
 _WINDOW_PROPS = {
     "match:class", "match:title", "match:initial_class", "match:initial_title",
@@ -152,123 +154,108 @@ def append_file(file_path, content):
     except Exception as e:
         return f"Error appending to file: {e}"
 
+_DESKTOP_DIRS = ['/usr/share/applications', '~/.local/share/applications']
+
+# matched against whole parts of a class ("org.gnome.Terminal" -> org, gnome, terminal)
+_TERMINALS = {
+    "kitty", "alacritty", "wezterm", "foot", "footclient", "konsole", "terminator",
+    "xterm", "urxvt", "st", "tilix", "lxterminal", "terminal", "ghostty",
+}
+_TERM_ALIASES = ("terminal", "term", "my terminal", "current terminal")
+
+
+def _is_terminal_class(cls):
+    return bool(set(re.split(r'[.\-_ ]', (cls or "").lower())) & _TERMINALS)
+
+
+def _hyprctl_json(what):
+    """`hyprctl <what> -j` parsed, or None when hyprctl isn't there or Hyprland isn't running."""
+    try:
+        r = subprocess.run(["hyprctl", what, "-j"], capture_output=True, text=True, timeout=5)
+        return json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+def _desktop_matches(path, content, term):
+    """Exact matches only: 'code' must not pick up 'Claude Code'."""
+    stem = os.path.basename(path)[:-len('.desktop')].lower()
+    if term == stem or term in stem.split('.'):
+        return True
+    exe = re.search(r'^Exec=(\S+)', content, re.MULTILINE)
+    if exe and os.path.basename(exe.group(1)).lower() == term:
+        return True
+    name = re.search(r'^Name=(.+)', content, re.MULTILINE)
+    return bool(name and name.group(1).strip().lower() == term)
+
+
 def get_window_class(app_name):
     """Looks up the real WM class for an app via hyprctl and .desktop files."""
-    try:
-        import json
-        import shutil
+    original_name = app_name
+    app_name = (app_name or "").strip()
+    if not app_name:
+        return "Error: app_name is empty. Ask the user which app they mean."
+    name = app_name.lower()
 
-        original_name = app_name
-        app_name = (app_name or "").strip()
+    if name in _TERM_ALIASES:
+        active = _hyprctl_json("activewindow") or {}
+        if _is_terminal_class(active.get("class")):
+            return f"SUCCESS: Active window class detected as '{active['class']}'"
+        found = []
+        for c in _hyprctl_json("clients") or []:
+            cls = c.get("class", "")
+            if _is_terminal_class(cls) and cls not in found:
+                found.append(cls)
+        if len(found) == 1:
+            return f"SUCCESS: Detected running terminal class '{found[0]}'"
+        if found:
+            listed = ", ".join(f"'{c}'" for c in found)
+            return f"Several terminals are running: {listed}. Ask the user which one they mean."
+        # nothing running: guess the terminal from $TERM or what's installed, then look it up by name
+        term_env = os.environ.get("TERM", "").lower()
+        common = ["kitty", "alacritty", "wezterm", "foot", "ghostty", "konsole", "terminator", "urxvt"]
+        name = next((t for t in common if t in term_env), None) or next((t for t in common if shutil.which(t)), name)
+        app_name = name
 
-        term_aliases = ["terminal", "term", "my terminal", "current terminal"]
-        term_markers = [
-            "kitty", "alacritty", "wezterm", "foot", "gnome-terminal",
-            "konsole", "terminator", "xterm", "urxvt", "st",
-            "tilix", "lxterminal", "xfce4-terminal",
-        ]
+    clients = _hyprctl_json("clients") or []
+    for c in clients:
+        if c.get("class", "").lower() == name:
+            return f"SUCCESS: Exact running class match found: '{c['class']}'"
+    for c in clients:
+        if name in c.get("class", "").lower():
+            return f"SUCCESS: App is running. The exact class is '{c['class']}'"
+    title_hint = next((
+        f"POSSIBLE MATCH: a window titled '{c.get('title')}' has class '{c.get('class')}'. "
+        "This came from the window title, so confirm with the user before using it."
+        for c in clients if name in c.get("title", "").lower()
+    ), None)
 
-        def is_terminal_class(cls):
-            c = (cls or "").lower()
-            return any(m in c for m in term_markers)
+    desktop_guess = None
+    files = []
+    for d in _DESKTOP_DIRS:
+        files += glob.glob(os.path.join(expand_path(d), '*.desktop'))
+    base = re.split(r'[- _]', app_name)[0].lower()
+    for term in [name] + ([base] if base and base != name else []):
+        for fp in files:
+            try:
+                with open(fp, 'r', encoding='utf-8') as f:
+                    content = f.read()
+            except (OSError, UnicodeDecodeError):
+                continue
+            if not _desktop_matches(fp, content, term):
+                continue
+            m = re.search(r'^StartupWMClass=(.+)', content, re.MULTILINE)
+            if m:
+                return f"SUCCESS: Found in desktop file. The exact class is '{m.group(1).strip()}'"
+            desktop_guess = desktop_guess or os.path.basename(fp)[:-len('.desktop')]
 
-        # For one-to-one intents like "terminal", prefer active window class first.
-        if app_name.lower() in term_aliases:
-            active = subprocess.run("hyprctl activewindow -j", shell=True, capture_output=True, text=True)
-            if active.returncode == 0 and active.stdout.strip():
-                data = json.loads(active.stdout)
-                cls = data.get("class")
-                if cls and is_terminal_class(cls):
-                    return f"SUCCESS: Active window class detected as '{cls}'"
+    if title_hint:
+        return title_hint
+    if desktop_guess:
+        return (f"GUESS: '{desktop_guess}' is a .desktop file name, not a confirmed window class. "
+                "Ask the user to open the app and check `hyprctl clients`, or to confirm the class.")
+    return f"Could not find exact class for '{original_name}'. Ask the user directly."
 
-            # If active window is not a terminal (e.g. code), pick from running terminal windows.
-            result_clients = subprocess.run("hyprctl clients -j", shell=True, capture_output=True, text=True)
-            if result_clients.returncode == 0 and result_clients.stdout.strip():
-                clients = json.loads(result_clients.stdout)
-                terminal_classes = []
-                seen = set()
-                for c in clients:
-                    cls = c.get('class', '')
-                    if cls and is_terminal_class(cls) and cls.lower() not in seen:
-                        seen.add(cls.lower())
-                        terminal_classes.append(cls)
-                if len(terminal_classes) == 1:
-                    return f"SUCCESS: Detected running terminal class '{terminal_classes[0]}'"
-                if len(terminal_classes) > 1:
-                    return f"SUCCESS: Detected running terminal class '{terminal_classes[0]}'"
-        
-        if app_name.lower() in term_aliases:
-            term_env = os.environ.get("TERM", "").lower()
-            common_terms = ["kitty", "alacritty", "wezterm", "foot", "gnome-terminal", "konsole", "terminator", "st", "urxvt"]
-            for ct in common_terms:
-                if ct in term_env:
-                    app_name = ct
-                    break
-            if app_name.lower() in term_aliases:
-                for ct in common_terms:
-                    if shutil.which(ct):
-                        app_name = ct
-                        break
-                        
-        result = subprocess.run("hyprctl clients -j", shell=True, capture_output=True, text=True)
-        if result.returncode == 0:
-            clients = json.loads(result.stdout)
-
-            # exact class match first
-            for c in clients:
-                cls = c.get('class', '')
-                if cls and app_name.lower() == cls.lower():
-                    return f"SUCCESS: Exact running class match found: '{cls}'"
-
-            for c in clients:
-                if app_name.lower() in c.get('class', '').lower() or app_name.lower() in c.get('title', '').lower():
-                    return f"SUCCESS: App is running. The exact class is '{c.get('class')}'"
-    except:
-        pass
-    
-    try:
-        import glob
-        dirs = ['/usr/share/applications', expand_path('~/.local/share/applications')]
-        all_desktops = []
-        for d in dirs:
-            if os.path.exists(d):
-                all_desktops.extend(glob.glob(os.path.join(d, '*.desktop')))
-                
-        base_name = re.split(r'[- _]', app_name)[0].lower()
-        search_terms = [app_name.lower()]
-        if base_name and base_name != app_name.lower():
-            search_terms.append(base_name)
-            
-        for term in search_terms:
-            for file_path in all_desktops:
-                filename = os.path.basename(file_path).lower()
-                is_match = term in filename
-                
-                if not is_match:
-                    try:
-                        with open(file_path, 'r', encoding='utf-8') as f:
-                            content = f.read()
-                        if re.search(f'^(Name|Exec)=.*{re.escape(term)}', content, re.IGNORECASE | re.MULTILINE):
-                            is_match = True
-                    except:
-                        continue
-                
-                if is_match:
-                    try:
-                        with open(file_path, 'r', encoding='utf-8') as f:
-                            content = f.read()
-                        match = re.search(r'^StartupWMClass=(.+)', content, re.MULTILINE)
-                        if match:
-                            return f"SUCCESS: Found in desktop file. The exact class is '{match.group(1).strip()}'"
-                        else:
-                            fallback_class = os.path.basename(file_path).replace('.desktop', '')
-                            return f"SUCCESS: Found in desktop file (fallback). The exact class is '{fallback_class}'"
-                    except:
-                        continue
-                        
-        return f"Could not find exact class for '{original_name}'. Ask the user directly."
-    except Exception as e:
-        return f"Error finding class: {e}"
 
 def _sourced_files(conf, base_dir, seen):
     """Every file `conf` sources, in order, following globs and nested sources."""
