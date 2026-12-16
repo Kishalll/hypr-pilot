@@ -21,6 +21,7 @@ def with_home(files):
                 hypr = os.path.join(home, ".config", "hypr")
                 os.makedirs(hypr)
                 for name, text in files.items():
+                    os.makedirs(os.path.dirname(os.path.join(hypr, name)), exist_ok=True)
                     with open(os.path.join(hypr, name), "w") as f:
                         f.write(text)
                 os.environ["HOME"] = home

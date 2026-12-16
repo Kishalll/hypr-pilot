@@ -245,15 +245,14 @@ class HyprlandGuard:
         if not self.got_config_paths:
             errors.append("You must call `get_active_config_paths` first to find the correct config file.")
 
+        rules = _norm(self._rules_file_path) if self._rules_file_path else None
+        # an empty or comment-only write_file is how a missing rules file gets created
+        creating_rules_file = name == "write_file" and target == rules and not os.path.exists(target)
+
         if self.require_rule_syntax or name == "upsert_hypr_rule":
             # window/layer rules: rules file only
-            rules = _norm(self._rules_file_path) if self._rules_file_path else None
-            if not self.read_rules_file:
-                creating_missing_rules_file = (
-                    name == "write_file" and target == rules and not os.path.exists(target)
-                )
-                if not creating_missing_rules_file:
-                    errors.append("You must `read_file` the rules file before modifying it.")
+            if not self.read_rules_file and not creating_rules_file:
+                errors.append("You must `read_file` the rules file before modifying it.")
             if rules and target != rules:
                 errors.append("You must modify only the discovered rules file, not other Hyprland config files.")
         elif self.got_config_paths:
@@ -385,7 +384,7 @@ class HyprlandGuard:
                     errors.append(f"Invalid rule syntax in '{line.strip()}': {err}.")
                     break
 
-            if name != "delete_lines":
+            if name != "delete_lines" and not creating_rules_file:
                 has_rule_line = any(k in lowered for k in ("windowrule", "layerrule"))
                 if not has_rule_line:
                     errors.append("For this request, writes must use `windowrule` or `layerrule` syntax.")
@@ -478,7 +477,9 @@ class HyprBrain:
                     return f"Action denied: The file '{target_path}' does not exist.\n\nActual config files in ~/.config/hypr:\n{suggestions}\n\nPlease check `~/.config/hypr/hyprland.conf` to see which are `source`d for windowrules."
             else:
                 parent_dir = os.path.dirname(target_path)
-                if parent_dir and not os.path.exists(parent_dir):
+                # hypr config paths already passed the guard, so let write_file create their folders
+                in_hypr = _norm(target_path).startswith(_norm("~/.config/hypr") + os.sep)
+                if parent_dir and not os.path.exists(parent_dir) and not in_hypr:
                     ui.tool_result_error(f"Directory does not exist: {parent_dir}")
                     return f"Action denied: The directory '{parent_dir}' does not exist. Please use an existing directory."
 

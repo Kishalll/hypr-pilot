@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import glob
 import os
 import subprocess
 import re
@@ -269,6 +270,30 @@ def get_window_class(app_name):
     except Exception as e:
         return f"Error finding class: {e}"
 
+def _sourced_files(conf, base_dir, seen):
+    """Every file `conf` sources, in order, following globs and nested sources."""
+    try:
+        with open(conf, 'r', encoding='utf-8') as f:
+            content = f.read()
+    except OSError:
+        return []
+    out = []
+    for s in re.findall(r'^\s*source\s*=\s*(.+)', content, re.MULTILINE):
+        s = expand_path(s.split('#', 1)[0].strip())
+        if not s:
+            continue
+        if not os.path.isabs(s):
+            s = os.path.join(base_dir, s)
+        for p in sorted(glob.glob(s)) if glob.has_magic(s) else [s]:
+            p = os.path.normpath(p)
+            if p in seen:  # source loops
+                continue
+            seen.add(p)
+            out.append(p)
+            out += _sourced_files(p, base_dir, seen)
+    return out
+
+
 def get_active_config_paths():
     """Finds the main hyprland.conf and any sourced files, figures out where rules live."""
     try:
@@ -276,19 +301,10 @@ def get_active_config_paths():
         path = os.path.join(base_dir, "hyprland.conf")
         if not os.path.exists(path):
             return "Error: ~/.config/hypr/hyprland.conf does not exist."
-        with open(path, 'r', encoding='utf-8') as f:
-            content = f.read()
 
-        sources = re.findall(r'^\s*source\s*=\s*(.+)', content, re.MULTILINE)
-        resolved = []
+        resolved = _sourced_files(path, base_dir, {os.path.normpath(path)})
         rules_file = None
-        for s in sources:
-            s = s.strip()
-            if s.startswith('~'):
-                s = expand_path(s)
-            elif not s.startswith('/'):
-                s = os.path.join(base_dir, s)
-            resolved.append(s)
+        for s in resolved:
             # prefer custom/rules over hyprland/rules if both exist
             if 'rules' in os.path.basename(s).lower():
                 if rules_file is None or 'custom' in s.lower():
@@ -308,7 +324,7 @@ def get_active_config_paths():
             res += f"\n>>> RULES FILE (use this for window rules): {rules_file}\n"
         elif rules_file:
             res += f"\n>>> RULES FILE (referenced but missing): {rules_file}\n"
-            res += f">>> You MUST use `mkdir` to create the parent directories, then use `write_file` to create this rules file.\n"
+            res += ">>> Create it with `write_file` (missing parent folders are created automatically).\n"
         else:
             res += f"\n>>> RULES FILE (main config, no separate rules file): {path}\n"
 
