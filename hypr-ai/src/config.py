@@ -52,7 +52,7 @@ ANSWER_PATTERNS = [
     "why does", "why is", "why do", "why can't", "why cant",
     "explain", "describe", "tell me about", "show me",
     "difference between", "compare", "versus", "vs",
-    "can i", "can you", "is it possible", "does it",
+    "can i", "is it possible", "does it",
     "where is", "where are", "where do", "where does", "located",
     "when should", "when do", "when does",
     "which one", "which is",
@@ -66,7 +66,8 @@ CODING_KEYWORDS = [
     "array", "string", "loop", "recursion", "algorithm", "data structure", "bug", "debug",
     "compile", "compiler", "syntax", "runtime", "stack trace", "exception", "segfault",
     "api", "endpoint", "json", "yaml", "xml", "regex", "sql", "database",
-    "python", "c", "c++", "cpp", "java", "javascript", "typescript", "rust", "go", "bash", "shell",
+    "python", "c", "c++", "cpp", "java", "javascript", "typescript", "rust", "golang", "bash", "shell",
+    "css", "html",
 ]
 
 # ─── Router: Domain Detection ───────────────────────────────────────────────────
@@ -82,7 +83,8 @@ HYPRLAND_KEYWORDS = [
     "make my window", "make my browser", "make it float", "make it tile",
     "make floating", "make tiled", "window manager", "my workspace",
     "my monitor", "my screen", "float this", "tile this", "move this",
-    "resize this", "float", "tile", "center",
+    "resize this", "window rule", "window rules", "workspace", "workspaces",
+    "keybind", "keybinds", "keybinding", "keybindings", "keyboard shortcut",
 
     # config syntax unique to hyprland
     "windowrule", "windowrulev2", "layerrule",

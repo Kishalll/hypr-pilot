@@ -60,46 +60,57 @@ class RequestContext:
 
 
 
+def _has_word(word, text):
+    # whole-word match; lookarounds instead of \b so "c++" and "hyprland.conf" work too
+    return re.search(rf'(?<!\w){re.escape(word)}(?!\w)', text) is not None
+
+
 def route_query(query, override_mode=None, override_domain=None):
     """Figure out what the user wants and where to send it."""
     q = query.lower().strip()
     q_norm = re.sub(r'\s+', ' ', q).strip()
 
     def _looks_like_hypr_nl_intent(text):
-        actions = ("float", "tile", "center", "move", "resize", "pin", "fullscreen", "opacity", "blur")
+        # a window action plus a window-ish target ("move firefox"), or plus make/set/toggle
+        # when nothing says coding ("make pavucontrol float" but not "make a float in c")
+        actions = ("float", "floating", "tile", "tiling", "center", "move", "resize", "pin",
+                   "fullscreen", "opacity", "blur")
         targets = (
-            "window", "terminal", "browser", "workspace", "monitor", "app", "client",
+            "window", "windows", "terminal", "browser", "workspace", "monitor", "app", "client",
             "special workspace", "scratchpad",
             "kitty", "alacritty", "wezterm", "foot", "gnome-terminal", "konsole", "xterm",
             "firefox", "chromium", "brave", "google-chrome", "zen-browser",
-            "vscode", "code", "neovide", "zed",
+            "vscode", "neovide", "zed",
             "discord", "spotify", "steam", "mpv", "vlc", "obs",
             "nautilus", "thunar", "dolphin",
             "rofi", "wofi", "fuzzel", "waybar", "eww",
         )
+        if not any(_has_word(a, text) for a in actions):
+            return False
+        if any(_has_word(t, text) for t in targets):
+            return True
+        imperative = any(_has_word(v, text) for v in ("make", "set", "toggle"))
+        return imperative and not any(_has_word(kw, text) for kw in CODING_KEYWORDS)
 
-        has_action = any(re.search(rf'\b{a}\b', text) for a in actions)
-        has_target = any(re.search(rf'\b{t}\b', text) for t in targets)
-        has_imperative = bool(re.search(r'\b(make|set|toggle|change|move|resize|center|pin)\b', text))
-        return (has_action and has_target) or (has_imperative and has_target)
+    hypr_intent = _looks_like_hypr_nl_intent(q_norm)
 
     # what is this about?
     if override_domain:
         domain = override_domain
     else:
-        hypr_score = sum(1 for kw in HYPRLAND_KEYWORDS if kw in q_norm)
+        hypr_score = sum(1 for kw in HYPRLAND_KEYWORDS if _has_word(kw, q_norm))
         # multi-word matches are more specific, weight them higher
         for kw in HYPRLAND_KEYWORDS:
-            if " " in kw and kw in q_norm:
+            if " " in kw and _has_word(kw, q_norm):
                 hypr_score += 2
 
-        if _looks_like_hypr_nl_intent(q_norm):
+        if hypr_intent:
             hypr_score += 3
 
         if hypr_score >= 1:
             domain = RequestContext.DOMAIN_HYPRLAND
         else:
-            coding_score = sum(1 for kw in CODING_KEYWORDS if kw in q_norm)
+            coding_score = sum(1 for kw in CODING_KEYWORDS if _has_word(kw, q_norm))
             if re.search(r'\b(def|class|import|#include|fn|let|const|var|select|insert|update)\b', query, flags=re.IGNORECASE):
                 coding_score += 2
             domain = RequestContext.DOMAIN_CODING if coding_score >= 1 else RequestContext.DOMAIN_GENERAL
@@ -114,13 +125,17 @@ def route_query(query, override_mode=None, override_domain=None):
         for verb in AGENT_VERBS:
             if re.search(r'\b' + re.escape(verb) + r'\b', q):
                 agent_score += 1
+        if hypr_intent:  # "float kitty" is a request even without a verb from the list
+            agent_score += 1
 
         # question patterns get heavier weight since they're more distinctive
         for pat in ANSWER_PATTERNS:
-            if pat in q:
+            if _has_word(pat, q):
                 answer_score += 2
 
-        if q.rstrip().endswith("?"):
+        # "can you make X float?" is a request, not a question
+        polite = q.startswith(("can you", "could you", "would you", "please"))
+        if q.rstrip().endswith("?") and not polite:
             answer_score += 1
 
         mode = RequestContext.MODE_AGENT if agent_score > answer_score else RequestContext.MODE_ANSWER
