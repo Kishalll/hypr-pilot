@@ -179,6 +179,15 @@ def needs_rule_guard(text):
     return any(_has_word(kw, text) for kw in ("tile", "float", "center", "move", "resize", "pin", "blur", "opacity"))
 
 
+def _is_followup(history, query, forced):
+    """A short reply to a question the assistant just asked, like 'firefox' after 'Which browser?'."""
+    if forced or not history or len(query.split()) > 12:
+        return False
+    last = history[-1]
+    lines = [l.strip() for l in last["content"].splitlines() if l.strip()]
+    return last["role"] == "assistant" and bool(lines) and lines[-1].endswith("?")
+
+
 def _norm(path):
     return os.path.normpath(tools.expand_path(path))
 
@@ -625,20 +634,19 @@ class HyprBrain:
         ctx = route_query(query, self._override_mode, self._override_domain)
         
         # Continuity inheritance: if the user gives a short answer to a question
-        if len(query.split()) <= 12 and self.history:
+        if _is_followup(self.history, query, ctx.forced):
             last_entry = self.history[-1]
-            if last_entry["role"] == "assistant" and "?" in last_entry["content"]:
-                ctx.mode = last_entry.get("_mode", ctx.mode)
-                ctx.domain = last_entry.get("_domain", ctx.domain)
-                ctx.use_tools = (ctx.mode == RequestContext.MODE_AGENT)
-                ctx.use_rag = (ctx.domain == RequestContext.DOMAIN_HYPRLAND)
-                # re-apply the correct system prompt for the inherited context
-                if ctx.domain == RequestContext.DOMAIN_HYPRLAND:
-                    ctx.system_prompt = HYPRLAND_AGENT_PROMPT if ctx.use_tools else HYPRLAND_ANSWER_PROMPT
-                elif ctx.domain == RequestContext.DOMAIN_GENERAL:
-                    ctx.system_prompt = GENERAL_ANSWER_PROMPT
-                else:
-                    ctx.system_prompt = CODING_AGENT_PROMPT if ctx.use_tools else CODING_ANSWER_PROMPT
+            ctx.mode = last_entry.get("_mode", ctx.mode)
+            ctx.domain = last_entry.get("_domain", ctx.domain)
+            ctx.use_tools = (ctx.mode == RequestContext.MODE_AGENT)
+            ctx.use_rag = (ctx.domain == RequestContext.DOMAIN_HYPRLAND)
+            # re-apply the correct system prompt for the inherited context
+            if ctx.domain == RequestContext.DOMAIN_HYPRLAND:
+                ctx.system_prompt = HYPRLAND_AGENT_PROMPT if ctx.use_tools else HYPRLAND_ANSWER_PROMPT
+            elif ctx.domain == RequestContext.DOMAIN_GENERAL:
+                ctx.system_prompt = GENERAL_ANSWER_PROMPT
+            else:
+                ctx.system_prompt = CODING_AGENT_PROMPT if ctx.use_tools else CODING_ANSWER_PROMPT
                 
         ui.show_mode(ctx.mode, ctx.domain)
 
@@ -722,11 +730,11 @@ class HyprBrain:
             else:
                 q_lower = user_query.lower()
                 
-                # If we're following up on a short answer, inherit the intent from the original query
-                if len(user_query.split()) <= 12 and len(self.history) >= 2:
-                    last_asst = self.history[-1]
+                # If we're following up on a short answer, inherit the intent from the original query.
+                # forced=False on purpose: under /agent, "firefox" after "Which browser?" still needs the rule intent
+                if _is_followup(self.history, user_query, False) and len(self.history) >= 2:
                     last_user = self.history[-2]
-                    if last_asst["role"] == "assistant" and "?" in last_asst["content"] and last_user["role"] == "user":
+                    if last_user["role"] == "user":
                         q_lower += " " + last_user["content"].lower()
 
                 if needs_rule_guard(q_lower):
