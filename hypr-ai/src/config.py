@@ -137,19 +137,19 @@ HYPRLAND_KEYWORDS = [
 ]
 
 # subset of keywords that trigger the strict guardrail checks before config writes
+# only window/layer rule requests; keybinds, monitors, exec-once etc. are normal config edits
 HYPRLAND_RULE_KEYWORDS = [
-
-    "windowrule", "window rule", "windowrulev2",
+    "windowrule", "window rule", "window rules", "windowrulev2",
     "window class", "wm class", "app class",
-    "layerrule", "layer rule", "workspace rule",
+    "layerrule", "layer rule",
     "match:class", "match:title", "match:tag",
-    "add rule", "set rule", "create rule",
-    "add keybind", "set keybind", "create keybind",
-    "add bind", "set bind",
-    "add monitor", "set monitor", "add workspace", "set workspace",
-    "keybind", "key bind", "unbind",
-    "exec-once", "exec-shutdown", "autostart",
-    "hyprland.conf", "hyprpaper.conf", "hypridle.conf", "hyprlock.conf",
+    "add rule", "add a rule", "set rule", "create rule",
+]
+
+# words that mean a normal config edit even if a window action word shows up ("move my keybind")
+HYPRLAND_CONFIG_EDIT_KEYWORDS = [
+    "bind", "binds", "keybind", "keybinds", "keybinding", "keybindings", "unbind", "shortcut",
+    "monitor", "monitors", "exec-once", "exec-shutdown", "autostart", "env",
 ]
 
 # backward compat
@@ -211,7 +211,7 @@ HYPRLAND CONFIG RULES (MANDATORY):
     - If the request is a one-to-one app intent like "my terminal", do not ask for brand first. Use `get_window_class` and let the tool detect the exact class from the running session.
    - If the user names a specific app (e.g., "Firefox", "Alacritty", "VSCode", "Discord", "Spotify"), IMMEDIATELY use `get_window_class` to find its exact class name, then proceed to modify the config files.
 3. NEVER guess the config path. Call `get_active_config_paths` — use the >>> RULES FILE it returns.
-4. Only edit the file `get_active_config_paths` returns as the >>> RULES FILE. That is `hyprland.conf` only when there is no separate rules file.
+4. For window/layer rules, only edit the file `get_active_config_paths` returns as the >>> RULES FILE. That is `hyprland.conf` only when there is no separate rules file.
 5. Before adding a rule, `read_file` the rules file to check for existing rules for the same class. If a conflicting rule exists (e.g., `float` when user wants `tile`), the `upsert_hypr_rule` tool will automatically remove it — just call the tool with the new effect.
 6. For any window/layer rule mutation, DO NOT use raw `append_file`/`replace_line`.
     Use `upsert_hypr_rule(file_path, rule_type, effect, effect_args, matches)` so the line is built and validated deterministically.
@@ -220,6 +220,11 @@ HYPRLAND CONFIG RULES (MANDATORY):
    Example: windowrule = match:class ^(kitty)$, rounding 10
     Determine the correct <effect> and <arg> from the user's intent. Never hardcode specific effects globally.
 8. Never write sections like `[global]` for Hyprland window behavior requests. Use `windowrule` or `layerrule` entries only.
+
+OTHER CONFIG EDITS (keybinds, monitors, exec-once, general settings):
+- Call `get_active_config_paths`, then `read_file` the main config or the sourced file that already holds similar lines (e.g. the one with other `bind =` lines).
+- Edit that file with `insert_line`, `replace_line` or `append_file`, following its existing style (variables like $mainMod).
+- Do not use `upsert_hypr_rule` for these.
 
 WHEN TO STOP:
 9. Once you have completed the user's request (e.g. added a rule, fixed a config), write a SHORT summary of what you did in plain text and STOP. Do NOT repeat the same action.

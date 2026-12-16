@@ -19,7 +19,7 @@ import uuid
 import os
 from config import (
     OLLAMA_URL, LLM_MODEL, NUM_CTX, NUM_PREDICT_ANSWER, NUM_PREDICT_AGENT,
-    HYPRLAND_KEYWORDS, HYPRLAND_RULE_KEYWORDS, CODING_KEYWORDS,
+    HYPRLAND_KEYWORDS, HYPRLAND_RULE_KEYWORDS, HYPRLAND_CONFIG_EDIT_KEYWORDS, CODING_KEYWORDS,
     AGENT_VERBS, ANSWER_PATTERNS,
     HYPRLAND_ANSWER_PROMPT, HYPRLAND_AGENT_PROMPT,
     GENERAL_ANSWER_PROMPT,
@@ -170,6 +170,19 @@ def route_query(query, override_mode=None, override_domain=None):
 
 
 
+def needs_rule_guard(text):
+    """Window/layer rule requests get the strict rule checks. Keybinds, monitors etc. don't."""
+    if any(_has_word(kw, text) for kw in HYPRLAND_RULE_KEYWORDS):
+        return True
+    if any(_has_word(kw, text) for kw in HYPRLAND_CONFIG_EDIT_KEYWORDS):
+        return False
+    return any(_has_word(kw, text) for kw in ("tile", "float", "center", "move", "resize", "pin", "blur", "opacity"))
+
+
+def _norm(path):
+    return os.path.normpath(tools.expand_path(path))
+
+
 class HyprlandGuard:
     """Makes sure the model does its homework before touching hyprland configs."""
 
@@ -184,21 +197,27 @@ class HyprlandGuard:
         self.write_applied = False
         self.user_denied_write = False
         self._rules_file_path = None
+        self._config_files = set()  # main config + everything it sources
+        self._read_files = set()
 
     def record_tool(self, name, args, result):
         if name == "get_active_config_paths":
             self.got_config_paths = True
-            # grab the rules file path from the output
             for line in str(result).split("\n"):
                 if ">>> RULES FILE" in line:
                     parts = line.split(":", 1)
                     if len(parts) > 1:
                         self._rules_file_path = parts[1].strip()
+                elif line.startswith("Main Config:"):
+                    self._config_files.add(_norm(line.split(":", 1)[1].strip()))
+                elif line.strip().startswith("- "):
+                    self._config_files.add(_norm(line.strip()[2:].replace(" [MISSING]", "")))
         elif name == "get_window_class":
             self.got_window_class = True
         elif name == "read_file":
-            path = args.get("file_path", "")
-            if self._rules_file_path and tools.expand_path(path) == tools.expand_path(self._rules_file_path):
+            path = _norm(args.get("file_path", ""))
+            self._read_files.add(path)
+            if self._rules_file_path and path == _norm(self._rules_file_path):
                 self.read_rules_file = True
         elif name in ("write_file", "append_file", "replace_line", "insert_line", "delete_lines", "upsert_hypr_rule"):
             if isinstance(result, str) and (
@@ -212,11 +231,11 @@ class HyprlandGuard:
         if name not in ("write_file", "append_file", "replace_line", "insert_line", "delete_lines", "upsert_hypr_rule"):
             return None
 
-        target = tools.expand_path(args.get("file_path", ""))
-        hypr_dir = tools.expand_path("~/.config/hypr")
+        target = _norm(args.get("file_path", ""))
+        hypr_dir = _norm("~/.config/hypr")
 
         # only care about writes inside ~/.config/hypr/
-        if not target.startswith(hypr_dir):
+        if not target.startswith(hypr_dir + os.sep):
             return None
 
         if self.require_rule_syntax and self.write_applied:
@@ -224,19 +243,25 @@ class HyprlandGuard:
 
         errors = []
         if not self.got_config_paths:
-            errors.append("You must call `get_active_config_paths` first to find the correct rules file.")
-        if not self.read_rules_file:
-            creating_missing_rules_file = (
-                name == "write_file"
-                and bool(self._rules_file_path)
-                and target == tools.expand_path(self._rules_file_path)
-                and not os.path.exists(target)
-            )
-            if not creating_missing_rules_file:
-                errors.append("You must `read_file` the rules file before modifying it.")
+            errors.append("You must call `get_active_config_paths` first to find the correct config file.")
 
-        if self._rules_file_path and target != tools.expand_path(self._rules_file_path):
-            errors.append("You must modify only the discovered rules file, not other Hyprland config files.")
+        if self.require_rule_syntax or name == "upsert_hypr_rule":
+            # window/layer rules: rules file only
+            rules = _norm(self._rules_file_path) if self._rules_file_path else None
+            if not self.read_rules_file:
+                creating_missing_rules_file = (
+                    name == "write_file" and target == rules and not os.path.exists(target)
+                )
+                if not creating_missing_rules_file:
+                    errors.append("You must `read_file` the rules file before modifying it.")
+            if rules and target != rules:
+                errors.append("You must modify only the discovered rules file, not other Hyprland config files.")
+        elif self.got_config_paths:
+            # other edits (binds, monitors, exec-once...): main config or a sourced file, read first
+            if target not in self._config_files:
+                errors.append("You can only edit hyprland.conf or a file it sources (see `get_active_config_paths`).")
+            elif target not in self._read_files and os.path.exists(target):
+                errors.append("You must `read_file` this file before modifying it.")
 
         # windowrule edits also need the actual window class first
         content = "\n".join([
@@ -703,17 +728,13 @@ class HyprBrain:
                     if last_asst["role"] == "assistant" and "?" in last_asst["content"] and last_user["role"] == "user":
                         q_lower += " " + last_user["content"].lower()
 
-                needs_rule_guard = any(kw in q_lower for kw in HYPRLAND_RULE_KEYWORDS)
-                
-                # Catch natural language overrides that also imply window rule changes
-                if any(kw in q_lower for kw in ["tile", "float", "center", "move", "resize", "pin", "blur", "opacity"]):
-                    needs_rule_guard = True
-                    
-                if needs_rule_guard:
+                if needs_rule_guard(q_lower):
                     if guard:
                         guard.require_rule_syntax = True
                     reminder = "\n\n[CRITICAL REMINDER]: 1. MUST use get_window_class tool first. 2. MUST use get_active_config_paths tool first to find rules file. 3. MUST read_file the rules file before modifying. 4. Use new syntax: `windowrule = <effect> <value>, match:class ^(exact_class)$`. Replace <effect> and <value> with the requested action."
                     query += reminder
+                else:
+                    query += "\n\n[REMINDER]: 1. Call get_active_config_paths. 2. read_file the config file that holds similar lines (binds, monitors, exec-once). 3. Edit that file with insert_line, replace_line or append_file."
         elif ctx.mode == RequestContext.MODE_AGENT:
             query += "\n\n[REMINDER]: Use tools to complete the task. Write plain text for conversational answers. DO NOT output empty {} blocks."
 
