@@ -188,6 +188,14 @@ def _is_followup(history, query, forced):
     return last["role"] == "assistant" and bool(lines) and lines[-1].endswith("?")
 
 
+def _history_for(history, mode, limit):
+    """Answer mode skips agent turns (tool runs, edits); agent mode sees everything so 'do it' still has context.
+    User/assistant pairs share a mode, so filtering never splits one."""
+    if mode != RequestContext.MODE_AGENT:
+        history = [e for e in history if e.get("_mode") != RequestContext.MODE_AGENT]
+    return history[-limit:]
+
+
 def _norm(path):
     return os.path.normpath(tools.expand_path(path))
 
@@ -684,7 +692,7 @@ class HyprBrain:
 
         # include history for continuity. answer gets less history to stay focused, agent gets more.
         history_limit = 4 if ctx.mode == RequestContext.MODE_ANSWER else 6
-        for entry in self.history[-history_limit:]:
+        for entry in _history_for(self.history, ctx.mode, history_limit):
             messages.append({"role": entry["role"], "content": entry["content"]})
 
         # RAG injection for hyprland queries
