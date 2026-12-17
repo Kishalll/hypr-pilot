@@ -69,13 +69,14 @@ def test_missing_rules_file_can_be_created():
 
     brain = HyprBrain.__new__(HyprBrain)  # skip __init__, no model or index needed
     ctx = RequestContext(RequestContext.MODE_AGENT, RequestContext.DOMAIN_HYPRLAND)
-    old_confirm = ui.confirm_action
+    old = ui.confirm_action, tools.hypr_reload_and_check
     ui.confirm_action = lambda *a: "y"
+    tools.hypr_reload_and_check = lambda: ""  # never reload the real Hyprland from tests
     try:
         path = "~/.config/hypr/custom/rules.conf"
         result = brain.call_local_tool("write_file", {"file_path": path, "content": "# rules\n"}, ctx, guard)
     finally:
-        ui.confirm_action = old_confirm
+        ui.confirm_action, tools.hypr_reload_and_check = old
     assert str(result).startswith("Successfully"), result
     assert os.path.exists(os.path.expanduser(path))
 

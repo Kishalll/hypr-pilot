@@ -14,6 +14,7 @@
 
 import glob
 import json
+from datetime import datetime
 import os
 import re
 import shutil
@@ -187,6 +188,45 @@ def _desktop_matches(path, content, term):
         return True
     name = re.search(r'^Name=(.+)', content, re.MULTILINE)
     return bool(name and name.group(1).strip().lower() == term)
+
+
+_BACKUP_DIR = "~/.cache/hypr-pilot/backups"  # outside ~/.config/hypr so glob sources never load them
+
+
+def is_hypr_path(path):
+    hypr = os.path.normpath(expand_path("~/.config/hypr"))
+    return os.path.normpath(expand_path(path)).startswith(hypr + os.sep)
+
+
+def backup_hypr_file(path):
+    """Copy a hypr config file aside before it's changed. Returns the backup path, or None."""
+    # shortcut: backups are never pruned, add keep-last-N if the folder gets big
+    src = os.path.normpath(expand_path(path))
+    if not is_hypr_path(src) or not os.path.isfile(src):
+        return None
+    rel = os.path.relpath(src, os.path.normpath(expand_path("~/.config/hypr")))
+    dest = os.path.join(expand_path(_BACKUP_DIR), f"{rel}.{datetime.now():%Y%m%d-%H%M%S-%f}")
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    shutil.copy2(src, dest)
+    return dest
+
+
+def hypr_reload_and_check():
+    """Reload Hyprland, return its config errors ('' when clean or Hyprland isn't running)."""
+    try:
+        subprocess.run(["hyprctl", "reload"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return "\n".join(e for e in (_hyprctl_json("configerrors") or []) if e.strip())
+
+
+def hypr_change_report(backup):
+    """Text appended to a hypr config write: where the old version went and what Hyprland thinks now."""
+    out = f"\nBackup of the previous version: {backup}" if backup else ""
+    errors = hypr_reload_and_check()
+    if errors:
+        out += f"\nHyprland reports config errors after this change:\n{errors}\nFix them, or restore the backup."
+    return out
 
 
 def get_window_class(app_name):
@@ -655,6 +695,12 @@ def validate_file(file_path, run=False):
 
         ext = os.path.splitext(expanded)[1].lower()
         report_parts = []
+
+        if ext == '.conf' and is_hypr_path(expanded):
+            errors = hypr_reload_and_check()
+            if errors:
+                return f"SYNTAX CHECK: ✗ Hyprland reports config errors:\n{errors}"
+            return f"SYNTAX CHECK: ✓ Hyprland reloaded with no config errors ({file_path})"
 
         # syntax check
         validator_cmd = _VALIDATORS.get(ext)

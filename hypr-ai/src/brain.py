@@ -495,8 +495,7 @@ class HyprBrain:
             else:
                 parent_dir = os.path.dirname(target_path)
                 # hypr config paths already passed the guard, so let write_file create their folders
-                in_hypr = _norm(target_path).startswith(_norm("~/.config/hypr") + os.sep)
-                if parent_dir and not os.path.exists(parent_dir) and not in_hypr:
+                if parent_dir and not os.path.exists(parent_dir) and not tools.is_hypr_path(target_path):
                     ui.tool_result_error(f"Directory does not exist: {parent_dir}")
                     return f"Action denied: The directory '{parent_dir}' does not exist. Please use an existing directory."
 
@@ -542,7 +541,12 @@ class HyprBrain:
         func = getattr(tools, name, None)
         if func:
             try:
+                hypr_write = (name in ("write_file", "append_file", "replace_line", "insert_line", "delete_lines", "upsert_hypr_rule")
+                              and tools.is_hypr_path(args.get("file_path", "")))
+                backup = tools.backup_hypr_file(args["file_path"]) if hypr_write else None
                 result = func(**args)
+                if hypr_write and str(result).startswith(("Success", "Inserted", "Deleted")):
+                    result += tools.hypr_change_report(backup)
                 ui.tool_result_success()
 
                 if guard:
