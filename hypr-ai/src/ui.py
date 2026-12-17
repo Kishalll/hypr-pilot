@@ -320,10 +320,7 @@ def prompt():
     # readline miscounts prompt width and cursor movement breaks.
     rl = lambda s: f"\x01{s}\x02"
     prompt_str = f"\n  {rl(C.BRIGHT_GREEN + C.BOLD)}You ❯{rl(C.RESET)} "
-    try:
-        return input(prompt_str)
-    except (EOFError, KeyboardInterrupt):
-        raise EOFError
+    return input(prompt_str)  # Ctrl+C clears the line (handled in cli), Ctrl+D quits
 
 
 def response_start():

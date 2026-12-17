@@ -196,6 +196,18 @@ def _history_for(history, mode, limit):
     return history[-limit:]
 
 
+def _ollama_error(e):
+    """One readable line for a failed request to Ollama."""
+    if isinstance(e, requests.ConnectionError):
+        return f"Can't reach Ollama at {OLLAMA_URL}. Start it with `ollama serve` and try again."
+    if isinstance(e, requests.Timeout):
+        return "Ollama took too long to answer. The model may still be loading, try again."
+    resp = getattr(e, "response", None)
+    if resp is not None and resp.status_code == 404 and "not found" in resp.text:
+        return f"Ollama doesn't have the model '{LLM_MODEL}'. Pull it with `ollama pull {LLM_MODEL}`."
+    return f"System Error: {e}"
+
+
 def _norm(path):
     return os.path.normpath(tools.expand_path(path))
 
@@ -555,7 +567,13 @@ class HyprBrain:
                 result = func(**args)
                 if hypr_write and str(result).startswith(("Success", "Inserted", "Deleted")):
                     result += tools.hypr_change_report(backup)
-                ui.tool_result_success()
+                # tools report failure in their return text (always "Error..."), not by raising
+                if str(result).startswith("Error"):
+                    ui.tool_result_error(str(result).splitlines()[0])
+                elif "Hyprland reports config errors" in str(result):
+                    ui.tool_result_error("Saved, but Hyprland reports config errors")
+                else:
+                    ui.tool_result_success()
 
                 if guard:
                     guard.record_tool(name, args, result)
@@ -794,7 +812,7 @@ class HyprBrain:
                 yield "\nRequest cancelled by user."
             except Exception as e:
                 spinner.stop()
-                yield f"\nSystem Error: {e}"
+                yield f"\n{_ollama_error(e)}"
             return
 
         # agent mode: tool-call loop
@@ -960,14 +978,18 @@ class HyprBrain:
                 break
 
             except Exception as e:
+                # retrying won't help when Ollama is down or the model is missing, so say it once and stop
                 spinner.stop()
-                error_msg = f"System Error: {e}"
+                error_msg = _ollama_error(e)
                 yield f"\n{error_msg}"
-                messages.append({"role": "user", "content": error_msg})
-                continue
+                self.history.append({"role": "user", "content": user_query, "_mode": ctx.mode, "_domain": ctx.domain})
+                self.history.append({"role": "assistant", "content": error_msg, "_mode": ctx.mode, "_domain": ctx.domain})
+                break
         else:  # hit the iteration ceiling
+            stop_msg = f"Stopped after {max_iterations} steps without finishing. Check what was done above, then ask again or narrow the request."
+            yield f"\n{stop_msg}"
             self.history.append({"role": "user", "content": user_query, "_mode": ctx.mode, "_domain": ctx.domain})
-            self.history.append({"role": "assistant", "content": "Task completed (iteration limit reached).", "_mode": ctx.mode, "_domain": ctx.domain})
+            self.history.append({"role": "assistant", "content": stop_msg, "_mode": ctx.mode, "_domain": ctx.domain})
 
     def unload(self):
         try: requests.post(OLLAMA_URL, json={"model": LLM_MODEL, "keep_alive": 0}, timeout=2)
