@@ -85,7 +85,7 @@ curl -fsSL https://ollama.com/install.sh | sh
 ### 2. Pull the LLM model
 
 ```bash
-ollama pull qwen2.5-coder:3b
+ollama pull qwen2.5:3b
 ```
 
 ### 3. Clone the repo
@@ -152,7 +152,7 @@ This starts Ollama in the background (if not already running), activates the ven
 The model is set in `hypr-ai/src/config.py`:
 
 ```python
-LLM_MODEL = "qwen2.5-coder:3b"
+LLM_MODEL = "qwen2.5:3b"
 ```
 
 Change it to any model Ollama supports. Make sure to pull it first:
@@ -162,7 +162,7 @@ ollama pull <model-name>
 ```
 
 Some suggestions:
-- `qwen2.5-coder:7b` — better quality, needs more RAM (~5 GB)
+- `qwen2.5:7b` — better quality, needs more RAM (~5 GB)
 - `codellama:7b` — good for coding tasks
 - `mistral:7b` — solid general purpose
 - `llama3.2:3b` — comparable size, different strengths

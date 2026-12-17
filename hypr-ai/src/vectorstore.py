@@ -39,10 +39,11 @@ tqdm.__init__ = partialmethod(tqdm.__init__, disable=True)
 
 from config import EMBED_MODEL, INDEX_PATH, METADATA_PATH
 
-# squared L2 on MiniLM embeddings, measured on sample queries: on-topic best hits 0.3-1.0,
-# off-topic ones (pizza, capitals, python sorting) 1.19 and up
-MAX_DISTANCE = 1.15
-WIKI_BONUS = 0.1
+# squared L2 on MiniLM embeddings, measured on sample queries with 500-char chunks: on-topic best
+# hits 0.37-1.0 with useful ones up to ~1.2, off-topic ones (pizza, capitals, python sorting) 1.41 and up.
+# Re-measure both if CHUNK_CHARS or the embed model changes.
+MAX_DISTANCE = 1.25
+WIKI_BONUS = 0.05
 
 class HyprVectorStore:
     def __init__(self):

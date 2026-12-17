@@ -26,7 +26,7 @@ DATASETS_ROOT = os.path.join(os.path.dirname(BASE_DIR), "datasets")
 # ─── Model Configuration ────────────────────────────────────────────────────────
 
 EMBED_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
-LLM_MODEL = "qwen2.5-coder:3b"
+LLM_MODEL = "qwen2.5:3b"
 OLLAMA_URL = "http://localhost:11434/api/chat"
 
 # hypr agent prompt + tools alone is ~2.2k tokens, a turn with RAG and one file read ~4.8k.

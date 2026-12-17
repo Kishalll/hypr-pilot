@@ -32,9 +32,10 @@ def test_wiki_leads_syntax_questions():
     assert is_wiki(search("how do animations and bezier curves work")[0])
 
 
-def test_rule_query_mixes_wiki_and_dotfiles():
-    srcs = search("windowrule opacity for kitty")
-    assert any(is_wiki(s) for s in srcs) and any(not is_wiki(s) for s in srcs), srcs
+def test_rule_syntax_from_wiki_examples_from_dotfiles():
+    assert any(s.endswith("Window-Rules.md") for s in search("windowrule opacity for kitty"))
+    srcs = search("make pavucontrol float")
+    assert any(not is_wiki(s) for s in srcs), srcs
 
 
 def test_off_topic_gets_nothing():

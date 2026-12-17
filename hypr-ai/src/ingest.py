@@ -73,6 +73,36 @@ def modernize_rule(line):
     return f"{new}  #{comment}" if hash_ else new
 
 
+# the embedder ignores tokens past 256; measured on the datasets, 500 chars keeps all but a few
+# single very long lines under that (800 left 134 chunks over, 500 leaves 12)
+CHUNK_CHARS = 500
+
+
+def split_text(text, header=""):
+    """Blank-line paragraphs merged up to CHUNK_CHARS; longer ones are cut at line breaks.
+    `header` is repeated at the top of every piece."""
+    room = CHUNK_CHARS - (len(header) + 1 if header else 0)  # +1 for the newline after the header
+    pieces = []
+    for para in re.split(r'\n\s*\n', text):
+        lines = para.strip("\n").split("\n")
+        while lines and any(l.strip() for l in lines):
+            part = [lines.pop(0)]
+            while lines and len("\n".join(part + lines[:1])) <= room:
+                part.append(lines.pop(0))
+            pieces.append("\n".join(part))  # shortcut: a single line longer than room stays whole, the embedder truncates it
+
+    chunks, cur = [], ""
+    for p in pieces:
+        if cur and len(cur) + 2 + len(p) > room:
+            chunks.append(cur)
+            cur = p
+        else:
+            cur = f"{cur}\n\n{p}" if cur else p
+    if cur:
+        chunks.append(cur)
+    return [f"{header}\n{c}" if header else c for c in chunks]
+
+
 class HyprIngestor:
     def __init__(self):
         self.chunks = []
@@ -111,9 +141,6 @@ class HyprIngestor:
         if len(content) < 20:
             return
 
-        # Normalize syntax once globally.
-        content = self.normalize_hypr_syntax(content)
-
         # For non-wiki community datasets, reject chunks still carrying legacy markers.
         if dataset_name.lower() != "hyprland-wiki" and self.has_unwanted_legacy_syntax(content):
             return
@@ -130,22 +157,17 @@ class HyprIngestor:
             "type": ext
         })
 
-    def chunk_conf(self, content, source_path):
-        """Split .conf into top-level blocks and standalone assignments."""
-        blocks = re.findall(r'(\w+\s*\{[\s\S]*?^\})', content, re.MULTILINE)
-        
-        standalone = re.findall(r'^(\w+\s*=\s*.*)$', content, re.MULTILINE)
-        
-        return blocks + standalone
+    def chunk_conf(self, content):
+        """Blank-line paragraphs, so comments stay with the lines they describe."""
+        return split_text(content)
 
     def chunk_md(self, content):
-        """Split markdown by headers."""
+        """Split markdown by headers, then into embedder-sized pieces that repeat their header."""
+        content = re.sub(r'\A---\n.*?\n---\n', '', content, flags=re.DOTALL)  # hugo front matter
         sections = re.split(r'^(#+\s+.*)$', content, flags=re.MULTILINE)
-        chunks = []
+        chunks = split_text(sections[0])  # text before the first header
         for i in range(1, len(sections), 2):
-            header = sections[i]
-            body = sections[i+1] if i+1 < len(sections) else ""
-            chunks.append(f"{header}\n{body}")
+            chunks += split_text(sections[i + 1] if i + 1 < len(sections) else "", sections[i])
         return chunks
 
     def process_files(self):
@@ -169,11 +191,12 @@ class HyprIngestor:
             
             try:
                 with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
-                    content = f.read()
-                
+                    # convert old rule syntax before splitting, since it makes lines longer
+                    content = self.normalize_hypr_syntax(f.read())
+
                 file_chunks = []
                 if ext == ".conf":
-                    file_chunks = self.chunk_conf(content, file_path)
+                    file_chunks = self.chunk_conf(content)
                 elif ext == ".md":
                     file_chunks = self.chunk_md(content)
                 
