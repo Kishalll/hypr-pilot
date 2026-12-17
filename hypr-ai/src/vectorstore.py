@@ -39,6 +39,11 @@ tqdm.__init__ = partialmethod(tqdm.__init__, disable=True)
 
 from config import EMBED_MODEL, INDEX_PATH, METADATA_PATH
 
+# squared L2 on MiniLM embeddings, measured on sample queries: on-topic best hits 0.3-1.0,
+# off-topic ones (pizza, capitals, python sorting) 1.19 and up
+MAX_DISTANCE = 1.15
+WIKI_BONUS = 0.1
+
 class HyprVectorStore:
     def __init__(self):
         self.model = SentenceTransformer(EMBED_MODEL)
@@ -83,13 +88,15 @@ class HyprVectorStore:
         
         scored = []
         for pos, idx in enumerate(indices[0]):
-            if idx < len(self.metadata):
+            dist = float(distances[0][pos])
+            # faiss pads with -1 when it has fewer hits; far hits are unrelated text
+            if 0 <= idx < len(self.metadata) and dist <= MAX_DISTANCE:
                 item = dict(self.metadata[idx])
-                item["_distance"] = float(distances[0][pos])
+                item["_distance"] = dist
                 scored.append(item)
-        
-        # Canonical priority: wiki first; then nearest by embedding distance.
-        scored.sort(key=lambda x: (x.get('priority', 9), x.get('_distance', 1e9)))
+
+        # nearest first; the wiki is the canonical syntax, so it wins close calls but not clear losses
+        scored.sort(key=lambda x: x["_distance"] - (WIKI_BONUS if x.get("priority") == 1 else 0))
 
         results = []
         seen = set()
