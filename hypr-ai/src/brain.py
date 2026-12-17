@@ -694,21 +694,9 @@ class HyprBrain:
             if context_chunks:
                 context_str = ""
                 for i, chunk in enumerate(context_chunks):
+                    # old rule syntax is already converted at ingest time (ingest.modernize_rule)
                     source_info = f"Source: {chunk['source']}"
-                    # Rewrite deprecated syntax in RAG chunks to the current Hyprland format
-                    clean_content = chunk['content'].replace("windowrulev2", "windowrule")
-                    # old: `float,class:` → new: `float on, match:class`
-                    # Step 1: fix comma-class separator to use match:class
-                    clean_content = re.sub(r',\s*class:', ', match:class ', clean_content)
-                    # Step 2: only add `on` for known boolean effects — never touch opacity, rounding, etc.
-                    _bool_effects = r'(?:float|tile|center|pin|pseudo|fullscreen|maximize|no_blur|no_dim|no_shadow|no_focus|no_anim|opaque|stay_focused)'
-                    clean_content = re.sub(
-                        rf'(windowrule\s*=\s*)({_bool_effects})(\s*,)',
-                        lambda m: f"{m.group(1)}{m.group(2)} on{m.group(3)}",
-                        clean_content,
-                        flags=re.IGNORECASE
-                    )
-                    context_str += f"\n--- Reference {i+1} ({source_info}) ---\n{clean_content}\n"
+                    context_str += f"\n--- Reference {i+1} ({source_info}) ---\n{chunk['content']}\n"
                 query = f"[SYSTEM: Here is relevant Hyprland context. Use it if applicable.]\n{context_str}\n\n[USER QUERY]: {query}"
 
         # when the user says something short like "run it", give the model

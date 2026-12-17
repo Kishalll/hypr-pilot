@@ -18,6 +18,60 @@ import json
 import hashlib
 from glob import glob
 from config import DATASETS_ROOT, METADATA_PATH
+from tools import (
+    _WINDOW_EFFECTS_MIN_ARGS, _LAYER_EFFECTS_MIN_ARGS, _WINDOW_BOOL_EFFECTS, _LAYER_BOOL_EFFECTS,
+)
+
+_RULE_LINE = re.compile(r'^(\s*)(windowrulev2|windowrule|layerrule)\s*=\s*(.*)$')
+# old effect names are the new ones without underscores (noblur -> no_blur, maxsize -> max_size)
+_OLD_EFFECTS = {n.replace("_", ""): n for n in {**_WINDOW_EFFECTS_MIN_ARGS, **_LAYER_EFFECTS_MIN_ARGS}}
+_OLD_PROPS = {
+    "class": "class", "title": "title", "initialclass": "initial_class", "initialtitle": "initial_title",
+    "floating": "float", "xwayland": "xwayland", "fullscreen": "fullscreen", "pinned": "pin",
+    "focus": "focus", "workspace": "workspace", "onworkspace": "workspace", "tag": "tag",
+    "content": "content", "xdgtag": "xdg_tag",
+}
+
+
+def modernize_rule(line):
+    """Rewrite an old windowrule/windowrulev2/layerrule line to the current syntax.
+    Lines that are already current, or that it doesn't understand, come back unchanged."""
+    m = _RULE_LINE.match(line)
+    if not m or "match:" in line:
+        return line
+    indent, kind, rhs = m.groups()
+    rhs, hash_, comment = rhs.partition("#")
+    parts = [p.strip() for p in rhs.split(",") if p.strip()]
+    layer = kind == "layerrule"
+    if len(parts) < 2 or (layer and len(parts) > 2):
+        return line
+
+    name, *args = parts[0].split()
+    name = name.lower()
+    if name == "ignorezero":
+        name, args = "ignore_alpha", ["0"]
+    name = _OLD_EFFECTS.get(name, name)
+    if name not in (_LAYER_EFFECTS_MIN_ARGS if layer else _WINDOW_EFFECTS_MIN_ARGS):
+        return line
+    if not args and name in (_LAYER_BOOL_EFFECTS if layer else _WINDOW_BOOL_EFFECTS):
+        args = ["on"]
+
+    matches = []
+    for p in parts[1:]:
+        key, sep, val = p.partition(":")
+        prop = _OLD_PROPS.get(key.strip().lower()) if sep else None
+        if layer:
+            matches.append(f"match:namespace {p}")
+        elif prop:
+            matches.append(f"match:{prop} {val.strip()}")
+        elif kind == "windowrule":  # v1: a bare regex is the class
+            matches.append(f"match:class {p}")
+        else:
+            return line
+
+    new = f"{indent}{'layerrule' if layer else 'windowrule'} = {' '.join([name, *args])}, {', '.join(matches)}"
+    return f"{new}  #{comment}" if hash_ else new
+
 
 class HyprIngestor:
     def __init__(self):
@@ -45,29 +99,12 @@ class HyprIngestor:
 
     @staticmethod
     def normalize_hypr_syntax(text):
-        # Normalize common legacy patterns to current docs without forcing specific effects.
-        out = text.replace("windowrulev2", "windowrule")
-        out = re.sub(r',\s*class:', ', match:class ', out)
-        out = re.sub(r',\s*title:', ', match:title ', out)
-        out = re.sub(r',\s*xwayland:', ', match:xwayland ', out)
-        out = re.sub(r',\s*floating:', ', match:float ', out)
-        out = re.sub(r',\s*fullscreen:', ', match:fullscreen ', out)
-        out = re.sub(r',\s*workspace:', ', match:workspace ', out)
-        return out
+        return "\n".join(modernize_rule(l) for l in text.split("\n"))
 
     @staticmethod
     def has_unwanted_legacy_syntax(text):
-        lowered = text.lower()
-        legacy_markers = [
-            "windowrulev2",
-            ",class:",
-            ",title:",
-            ",xwayland:",
-            ",floating:",
-            ",fullscreen:",
-            ",workspace:",
-        ]
-        return any(m in lowered for m in legacy_markers)
+        """True if a rule line is still in the old syntax (one modernize_rule couldn't convert)."""
+        return any(_RULE_LINE.match(l) and "match:" not in l for l in text.split("\n"))
 
     def add_chunk(self, chunk, source, priority, ext, dataset_name):
         content = chunk.strip()
