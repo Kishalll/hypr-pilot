@@ -487,6 +487,12 @@ class HyprBrain:
         return fixed
 
     def call_local_tool(self, name, args, ctx=None, guard=None):
+        # some models send arguments as a JSON string instead of an object
+        if isinstance(args, str):
+            args = self._try_parse_json(args) if args.strip() else {}
+        if not isinstance(args, dict):
+            ui.tool_result_error(f"Bad arguments for {name}")
+            return f"Error: arguments for `{name}` must be a JSON object with named fields."
         args = self._normalize_args(name, args)
 
         # guardrail check (hard-enforced, not just prompt instructions)
