@@ -9,11 +9,11 @@ It uses RAG (Retrieval-Augmented Generation) to pull relevant information from c
 ## What It Does
 
 - **Answers Hyprland questions** using real context from the Hyprland wiki, HyDE dotfiles, and community configs
-- **Modifies your Hyprland config** safely — looks up window classes, finds the right config file, reads it before editing, and asks for confirmation before any write
+- **Modifies your Hyprland config** safely: window rules, keybinds, monitors, exec-once. It looks up window classes, finds the right config file (following `source =` lines), reads it before editing, and asks for confirmation before any write
 - **Writes code and scripts** — creates files, validates syntax, runs them if you ask
 - **Runs shell commands** with output capture and safety checks
 - **Routes queries automatically** — figures out if you're asking a question or requesting an action, and whether it's Hyprland-related or general coding
-- **Slash commands** to override the auto-routing: `/agent`, `/chat`, `/hypr`, `/code`, `/auto`
+- **Slash commands** to override the auto-routing: `/agent`, `/chat`, `/hypr`, `/code`, `/general`, `/auto`, plus `/debug on|off`
 
 ## Features
 
@@ -21,6 +21,7 @@ It uses RAG (Retrieval-Augmented Generation) to pull relevant information from c
 - RAG pipeline with FAISS vector search over 4 curated datasets
 - Guardrails that prevent blind writes to your Hyprland config (enforces prerequisite tool calls)
 - User confirmation prompts for every destructive action
+- Every config edit is backed up to `~/.cache/hypr-pilot/backups/` first, then Hyprland is reloaded and `hyprctl configerrors` is checked so mistakes show up right away
 - Syntax validation for Python, C, C++, JavaScript, Go, Rust, Bash, JSON, YAML
 - Conversation history that's filtered by mode (agent history doesn't leak into Q&A mode)
 - Readline support with persistent history across sessions
@@ -52,10 +53,12 @@ Most of the time the auto-detection gets it right. When it doesn't, slash comman
 | `/chat` | Forces answering mode — plain text only, no tool calls |
 | `/hypr` | Forces Hyprland domain — RAG context will be included |
 | `/code` | Forces coding domain — no RAG context |
+| `/general` | Forces general Q&A domain, for non-coding questions |
 | `/auto` | Resets back to auto-detection (the default) |
+| `/debug on\|off` | Shows guardrail details and other internals when something gets blocked |
 | `/help` | Shows the list of available commands |
 
-Overrides are sticky — once you type `/agent`, every query after that runs in agent mode until you type `/auto` or `/chat` to change it.
+Overrides are sticky — once you type `/agent`, every query after that runs in agent mode until you type `/auto` or `/chat` to change it. A mode and a domain override stack, so `/hypr` followed by `/agent` forces both.
 
 ## System Requirements
 
@@ -126,7 +129,7 @@ This starts Ollama in the background (if not already running), activates the ven
 **To add your own dataset:**
 
 1. Create a new folder under `datasets/`, e.g. `datasets/my-dots/`
-2. Drop your `.conf`, `.md`, or `.sh` files in there
+2. Drop your `.conf` or `.md` files in there (other file types are skipped)
 3. Open `hypr-ai/src/ingest.py` and add your dataset name to the priority map:
    ```python
    self.priority_map = {
@@ -197,4 +200,11 @@ _PERSONALITY = """You are Hypr-Pilot, a friendly and expert terminal assistant.
 
 Edit any of these to change the tone, add rules, or adjust behavior. The agent prompts also contain tool-use instructions — be careful editing those unless you know what you're doing, since the model relies on them to call tools correctly.
 
+## Running Tests
 
+```bash
+cd hypr-ai
+for t in tests/test_*.py; do venv/bin/python "$t"; done
+```
+
+The tests use a temporary home folder and a fake `hyprctl`, so they never touch your real config or reload Hyprland. The RAG tests need the index from `setup_index.sh`, and `test_context.py` skips itself when Ollama or the model isn't available.
