@@ -24,14 +24,12 @@ from config import (
     HYPRLAND_ANSWER_PROMPT, HYPRLAND_AGENT_PROMPT,
     GENERAL_ANSWER_PROMPT,
     CODING_ANSWER_PROMPT, CODING_AGENT_PROMPT,
-    DOMAIN_KEYWORDS, _PERSONALITY,
+    _PERSONALITY,
 )
 from vectorstore import HyprVectorStore
-from schemas import TOOLS, HYPRLAND_TOOLS, CODING_TOOLS
+from schemas import HYPRLAND_TOOLS, CODING_TOOLS
 import tools
 import ui
-
-_PERSONALITY_BLOCK = _PERSONALITY
 
 
 
@@ -314,44 +312,6 @@ class HyprlandGuard:
             if "[global]" in lowered:
                 errors.append("Invalid Hyprland format for this task: do not write INI sections like [global].")
 
-            window_props = {
-                "match:class", "match:title", "match:initial_class", "match:initial_title",
-                "match:tag", "match:xwayland", "match:float", "match:fullscreen",
-                "match:pin", "match:focus", "match:group", "match:modal",
-                "match:fullscreen_state_client", "match:fullscreen_state_internal",
-                "match:workspace", "match:content", "match:xdg_tag",
-            }
-            layer_props = {"match:namespace"}
-
-            # value = minimum number of required args for the effect
-            window_effects_min_args = {
-                "float": 1, "tile": 1, "fullscreen": 1, "maximize": 1,
-                "fullscreen_state": 2, "move": 2, "size": 2, "center": 1,
-                "pseudo": 1, "monitor": 1, "workspace": 1, "no_initial_focus": 1,
-                "pin": 1, "group": 0, "suppress_event": 1, "content": 1,
-                "no_close_for": 1,
-
-                "persistent_size": 1, "no_max_size": 1, "stay_focused": 1,
-                "animation": 1, "border_color": 1, "idle_inhibit": 1,
-                "opacity": 1, "tag": 1, "max_size": 2, "min_size": 2,
-                "border_size": 1, "rounding": 1, "rounding_power": 1,
-                "allows_input": 1, "dim_around": 1, "decorate": 1,
-                "focus_on_activate": 1, "keep_aspect_ratio": 1,
-                "nearest_neighbor": 1, "no_anim": 1, "no_blur": 1,
-                "no_dim": 1, "no_focus": 1, "no_follow_mouse": 1,
-                "no_shadow": 1, "no_shortcuts_inhibit": 1, "no_screen_share": 1,
-                "no_vrr": 1, "opaque": 1, "force_rgbx": 1,
-                "sync_fullscreen": 1, "immediate": 1, "xray": 1,
-                "render_unfocused": 1, "scroll_mouse": 1, "scroll_touchpad": 1,
-                "scrolling_width": 1,
-            }
-
-            layer_effects_min_args = {
-                "no_anim": 1, "blur": 1, "blur_popups": 1, "ignore_alpha": 1,
-                "dim_around": 1, "xray": 1, "animation": 1, "order": 1,
-                "above_lock": 1, "no_screen_share": 1,
-            }
-
             def validate_rule_line(line):
                 l = line.strip()
                 m = re.match(r'^(windowrule|layerrule)\s*=\s*(.+)$', l)
@@ -366,11 +326,11 @@ class HyprlandGuard:
                     return "rule must contain at least one prop and one effect, separated by commas"
 
                 if kind == "windowrule":
-                    allowed_props = window_props
-                    effects_min_args = window_effects_min_args
+                    allowed_props = tools._WINDOW_PROPS
+                    effects_min_args = tools._WINDOW_EFFECTS_MIN_ARGS
                 else:
-                    allowed_props = layer_props
-                    effects_min_args = layer_effects_min_args
+                    allowed_props = tools._LAYER_PROPS
+                    effects_min_args = tools._LAYER_EFFECTS_MIN_ARGS
 
                 seen_props = set()
                 prop_count = 0
@@ -703,13 +663,13 @@ class HyprBrain:
         _cwd = os.getcwd()
         if ctx.mode == RequestContext.MODE_AGENT and ctx.domain != RequestContext.DOMAIN_HYPRLAND:
             system_prompt = system_prompt.format(
-                personality=_PERSONALITY_BLOCK,
+                personality=_PERSONALITY,
                 home_dir=_home,
                 cwd=_cwd,
             )
         elif ctx.domain == RequestContext.DOMAIN_HYPRLAND:
             system_prompt = system_prompt.format(
-                personality=_PERSONALITY_BLOCK,
+                personality=_PERSONALITY,
                 home_dir=_home,
             )
         messages = [{"role": "system", "content": system_prompt}]
@@ -848,7 +808,7 @@ class HyprBrain:
                 tool_calls = message.get("tool_calls", [])
 
                 # sometimes the model jams tool calls into its text response
-                text_tool_calls, cleaned_content = self.parse_tool_calls_from_text(content)
+                text_tool_calls, _ = self.parse_tool_calls_from_text(content)
                 if text_tool_calls:
                     tool_calls.extend(text_tool_calls)
                     content = ""

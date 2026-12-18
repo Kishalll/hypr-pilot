@@ -371,13 +371,3 @@ CODING_TOOLS = _SHARED_TOOLS + [
     _TOOL_FILE_EXISTS,
     _TOOL_SEARCH_FILES,
 ]
-
-# full combined set (legacy / backward compat)
-TOOLS = _SHARED_TOOLS + [
-    _TOOL_GET_WINDOW_CLASS,
-    _TOOL_GET_CONFIG_PATHS,
-    _TOOL_UPSERT_HYPR_RULE,
-    _TOOL_MAKE_DIR,
-    _TOOL_FILE_EXISTS,
-    _TOOL_SEARCH_FILES,
-]

@@ -361,12 +361,3 @@ def show_slash_help():
 
 def show_override_set(label):
     print(f"  {C.GREEN}✓{C.RESET} {C.DIM}Mode override:{C.RESET} {C.BOLD}{label}{C.RESET}")
-
-
-def response_end():
-    print()
-
-
-def divider():
-    w = _term_width()
-    print(f"\n  {C.BRIGHT_BLACK}{'─' * (w - 4)}{C.RESET}")

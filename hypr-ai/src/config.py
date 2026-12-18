@@ -152,8 +152,6 @@ HYPRLAND_CONFIG_EDIT_KEYWORDS = [
     "monitor", "monitors", "exec-once", "exec-shutdown", "autostart", "env",
 ]
 
-# backward compat
-DOMAIN_KEYWORDS = HYPRLAND_KEYWORDS
 
 # ─── System Prompts (5 variants) ────────────────────────────────────────────────
 
@@ -290,7 +288,3 @@ EDITING EXISTING FILES:
 11. To edit an existing file, prefer `insert_line` or `delete_lines` or `replace_line` over rewriting the whole file.
 12. replace_line needs: file_path, old_line (exact text), new_line (replacement text). It does NOT take line_number.
 13. insert_line needs: file_path, line_number (1-based), content (text to insert). It does NOT take old_line/new_line."""
-
-# backward compat aliases
-AGENT_SYSTEM_PROMPT = HYPRLAND_AGENT_PROMPT
-CHAT_SYSTEM_PROMPT = CODING_ANSWER_PROMPT

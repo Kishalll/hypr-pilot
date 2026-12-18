@@ -13,7 +13,6 @@
 # limitations under the License.
 
 import sys
-import time
 import os
 import readline
 from brain import HyprBrain, RequestContext

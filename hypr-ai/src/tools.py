@@ -547,7 +547,8 @@ def replace_line(file_path, old_line, new_line):
 
 def execute_command(command):
     """Runs a shell command and captures the output."""
-    # hard no on anything that could nuke the system
+    # last-ditch catch for a few obvious disasters, easy to get around (rm -rf ~ passes).
+    # The real safeguard is the confirmation prompt every command goes through in call_local_tool.
     dangerous = ["rm -rf /", "mkfs", "dd if="]
     for d in dangerous:
         if d in command:
